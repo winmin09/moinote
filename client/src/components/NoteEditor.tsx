@@ -21,12 +21,14 @@ import {
   EyeOff,
   FileImage,
   Highlighter,
+  Hand,
   Layers,
   Maximize,
   Minus,
   MousePointer2,
   Pen,
   PenLine,
+  PenTool,
   Pencil,
   Plus,
   Redo2,
@@ -79,6 +81,7 @@ type Gesture = {
   erased: Set<string>;
 };
 type TextEntry = { point: Point; value: string; id?: string };
+type InteractionMode = "draw" | "hand" | "pencilOnly";
 const COLORS = [
   "#263f33",
   "#325d99",
@@ -116,6 +119,7 @@ export default function NoteEditor({
 }: Props) {
   const [activeId, setActiveId] = useState(note.pages[0]?.id || "");
   const [tool, setTool] = useState<Tool>("pen");
+  const [interactionMode, setInteractionMode] = useState<InteractionMode>("draw");
   const [color, setColor] = useState(COLORS[0]);
   const [width, setWidth] = useState(3);
   const [textSize, setTextSize] = useState(24);
@@ -134,6 +138,7 @@ export default function NoteEditor({
   const noteRef = useRef(note);
   const previousNoteId = useRef(note.id);
   const gestureRef = useRef<Gesture | null>(null);
+  const panRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const undoRef = useRef<Page[][]>([]);
   const redoRef = useRef<Page[][]>([]);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -296,6 +301,7 @@ export default function NoteEditor({
   });
   function selectTool(next: Tool) {
     setTool(next);
+    setInteractionMode("draw");
     setMemorizing(false);
     setSelectedMask(null);
     if (next === "highlighter") setWidth(22);
@@ -339,9 +345,17 @@ export default function NoteEditor({
       memorizing ||
       busy ||
       gestureRef.current ||
+      panRef.current ||
       (event.pointerType === "mouse" && event.button !== 0)
     )
       return;
+    if (interactionMode === "hand") {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      panRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      return;
+    }
+    if (interactionMode === "pencilOnly" && event.pointerType !== "pen") return;
     const point = pointAt(event);
     setSelectedMask(null);
     if (tool === "text") {
@@ -373,6 +387,18 @@ export default function NoteEditor({
     setDraft({ ...gesture });
   }
   function pointerMove(event: ReactPointerEvent<SVGSVGElement>) {
+    const pan = panRef.current;
+    if (pan?.pointerId === event.pointerId) {
+      event.preventDefault();
+      const stage = stageRef.current;
+      if (stage) {
+        stage.scrollLeft -= event.clientX - pan.x;
+        stage.scrollTop -= event.clientY - pan.y;
+      }
+      pan.x = event.clientX;
+      pan.y = event.clientY;
+      return;
+    }
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     event.preventDefault();
@@ -425,6 +451,12 @@ export default function NoteEditor({
     });
   }
   function pointerEnd(event: ReactPointerEvent<SVGSVGElement>, cancel = false) {
+    if (panRef.current?.pointerId === event.pointerId) {
+      panRef.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     gestureRef.current = null;
@@ -477,6 +509,18 @@ export default function NoteEditor({
           current => ({ ...current, strokes: [...current.strokes, stroke] }),
           gesture.pageId
         );
+    }
+  }
+  function handleStageWheel(event: React.WheelEvent<HTMLDivElement>) {
+    if (interactionMode !== "hand") return;
+    event.preventDefault();
+    if (event.ctrlKey || event.metaKey || Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      setZoom(value =>
+        Math.max(0.5, Math.min(2.5, Math.round((value - event.deltaY * 0.002) * 10) / 10))
+      );
+    } else {
+      event.currentTarget.scrollLeft += event.deltaX;
+      event.currentTarget.scrollTop += event.deltaY;
     }
   }
   function toggleMask(id: string) {
@@ -623,8 +667,12 @@ export default function NoteEditor({
         )
       : null;
   const selectedExists = page?.masks.some(mask => mask.id === selectedMask);
-  const hint = memorizing
-    ? "암기 모드 · 가리개를 누르면 답이 비쳐요. 다시 누르면 가려져요."
+  const hint = interactionMode === "hand"
+    ? "손 도구 · 드래그해서 노트를 이동하고 휠 또는 트랙패드로 확대·축소하세요."
+    : interactionMode === "pencilOnly"
+      ? "펜슬 전용 · Apple Pencil 같은 펜으로만 필기할 수 있어요. 손가락은 입력되지 않아요."
+      : memorizing
+        ? "암기 모드 · 가리개를 누르면 답이 비쳐요. 다시 누르면 가려져요."
     : tool === "mask"
       ? "기억할 부분을 드래그해 가리세요. 가리개를 누르면 정답을 확인할 수 있어요."
       : tool === "eraser"
@@ -877,6 +925,24 @@ export default function NoteEditor({
                 </button>
               </div>
               <div className="ne-tool-group">
+                <button
+                  className={`ne-tool${interactionMode === "hand" ? " is-active" : ""}`}
+                  aria-label="손 도구"
+                  title="손 도구 · 노트 이동/확대"
+                  aria-pressed={interactionMode === "hand"}
+                  onClick={() => setInteractionMode("hand")}
+                >
+                  <Hand size={20} />
+                </button>
+                <button
+                  className={`ne-tool${interactionMode === "pencilOnly" ? " is-active" : ""}`}
+                  aria-label="펜슬 전용 입력"
+                  title="펜슬 전용 입력 · 펜으로만 필기"
+                  aria-pressed={interactionMode === "pencilOnly"}
+                  onClick={() => setInteractionMode("pencilOnly")}
+                >
+                  <PenTool size={20} />
+                </button>
                 {TOOLS.map(item => (
                   <button
                     key={item.id}
@@ -1002,7 +1068,7 @@ export default function NoteEditor({
               </button>
             </div>
           )}
-          <div className="ne-stage" ref={stageRef}>
+          <div className={`ne-stage ne-stage-${interactionMode}`} ref={stageRef} onWheel={handleStageWheel}>
             <div
               className="ne-paper-wrap"
               style={{
@@ -1012,7 +1078,7 @@ export default function NoteEditor({
             >
               <svg
                 ref={svgRef}
-                className={`ne-paper ne-cursor-${memorizing ? "memory" : tool}`}
+                className={`ne-paper ne-cursor-${memorizing ? "memory" : interactionMode === "hand" ? "hand" : interactionMode === "pencilOnly" ? "pencilOnly" : tool}`}
                 viewBox={`0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}`}
                 aria-label={`${pageIndex + 1}페이지 필기 영역. ${hint}`}
                 role="group"
@@ -1021,6 +1087,10 @@ export default function NoteEditor({
                 onPointerUp={event => pointerEnd(event)}
                 onPointerCancel={event => pointerEnd(event, true)}
                 onLostPointerCapture={event => {
+                  if (panRef.current?.pointerId === event.pointerId) {
+                    panRef.current = null;
+                    return;
+                  }
                   if (gestureRef.current?.pointerId === event.pointerId) {
                     gestureRef.current = null;
                     setDraft(null);
@@ -1050,6 +1120,7 @@ export default function NoteEditor({
                     onPointerDown={event => event.stopPropagation()}
                     onClick={event => {
                       event.stopPropagation();
+                      if (interactionMode === "hand") return;
                       toggleMask(mask.id);
                     }}
                     onKeyDown={event => {
@@ -1109,8 +1180,12 @@ export default function NoteEditor({
           <footer className="ne-footer">
             <span>
               <MousePointer2 size={13} />
-              {memorizing
-                ? "지금은 암기하는 시간"
+              {interactionMode === "hand"
+                ? "손 도구 · 이동/확대"
+                : interactionMode === "pencilOnly"
+                  ? "펜슬 전용 입력"
+                  : memorizing
+                    ? "지금은 암기하는 시간"
                 : `${tool === "mask" ? "암기 가리개" : TOOLS.find(item => item.id === tool)?.label || "볼펜"} 선택됨`}
               <span className="ne-footer-detail">
                 {" "}
