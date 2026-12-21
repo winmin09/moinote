@@ -5,3 +5,5 @@ patchedDependencies:
 onlyBuiltDependencies:
   - '@tailwindcss/oxide'
   - esbuild
+ignoredBuiltDependencies:
+  - core-js
