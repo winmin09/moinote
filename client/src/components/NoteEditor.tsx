@@ -1204,10 +1204,10 @@ export default function NoteEditor({
                 viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
                 aria-label={`${pageIndex + 1}페이지 필기 영역. ${hint}`}
                 role="group"
-                onPointerDown={pointerDown}
-                onPointerMove={pointerMove}
-                onPointerUp={event => pointerEnd(event)}
-                onPointerCancel={event => pointerEnd(event, true)}
+                onPointerDownCapture={pointerDown}
+                onPointerMoveCapture={pointerMove}
+                onPointerUpCapture={event => pointerEnd(event)}
+                onPointerCancelCapture={event => pointerEnd(event, true)}
                 onLostPointerCapture={event => pointerEnd(event)}
               >
                 <g
