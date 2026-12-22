@@ -347,16 +347,18 @@ export default function NoteEditor({
     });
   }
   function pointerDown(event: ReactPointerEvent<SVGSVGElement>) {
+    const touchNavigation = pencilOnly && event.pointerType === "touch";
+    const handMode = interactionMode === "hand" || touchNavigation;
     if (
       !page ||
       memorizing ||
       busy ||
       gestureRef.current ||
-      panRef.current ||
+      (panRef.current && !handMode) ||
       (event.pointerType === "mouse" && event.button !== 0)
     )
       return;
-    if (interactionMode === "hand") {
+    if (handMode) {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       handPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -406,7 +408,8 @@ export default function NoteEditor({
     setDraft({ ...gesture });
   }
   function pointerMove(event: ReactPointerEvent<SVGSVGElement>) {
-    if (interactionMode === "hand" && handPointersRef.current.has(event.pointerId)) {
+    const handMode = interactionMode === "hand" || pencilOnly;
+    if (handMode && handPointersRef.current.has(event.pointerId)) {
       event.preventDefault();
       handPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
       const pointers = [...handPointersRef.current.values()];
@@ -459,15 +462,15 @@ export default function NoteEditor({
           x: Math.max(
             0,
             Math.min(
-              PAGE_WIDTH,
-              ((item.clientX - rect.left) / rect.width ) * dimensions.width
+              dimensions.width,
+              ((item.clientX - rect.left) / rect.width) * dimensions.width
             )
           ),
           y: Math.max(
             0,
             Math.min(
-              PAGE_HEIGHT,
-              ((item.clientY - rect.top) / rect.height ) * dimensions.height
+              dimensions.height,
+              ((item.clientY - rect.top) / rect.height) * dimensions.height
             )
           ),
           pressure:
@@ -501,7 +504,8 @@ export default function NoteEditor({
     });
   }
   function pointerEnd(event: ReactPointerEvent<SVGSVGElement>, cancel = false) {
-    if (interactionMode === "hand" && handPointersRef.current.has(event.pointerId)) {
+    const handMode = interactionMode === "hand" || pencilOnly;
+    if (handMode && handPointersRef.current.has(event.pointerId)) {
       handPointersRef.current.delete(event.pointerId);
       const remaining = [...handPointersRef.current.entries()];
       pinchRef.current = null;
@@ -737,7 +741,7 @@ export default function NoteEditor({
   const hint = interactionMode === "hand"
     ? "손 도구 · 드래그해서 노트를 이동하고 휠 또는 트랙패드로 확대·축소하세요."
     : pencilOnly
-      ? "펜슬만 입력 · 설정을 끄면 손가락으로도 필기할 수 있어요."
+      ? "펜슬만 입력 · 펜은 필기하고 손가락은 페이지 이동·확대에 사용해요."
       : memorizing
         ? "암기 모드 · 가리개를 누르면 답이 비쳐요. 다시 누르면 가려져요."
     : tool === "mask"
