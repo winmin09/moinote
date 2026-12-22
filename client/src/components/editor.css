@@ -325,8 +325,28 @@
 .note-editor .ne-toolbar-area {
   padding: 18px 20px 13px;
   display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   justify-content: center;
   flex-shrink: 0;
+}
+.note-editor .ne-toolbar-area.is-closed {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.note-editor .ne-toolbar-toggle {
+  color: #809078;
+  border: 1px solid #e0e7da;
+  border-radius: 999px;
+  background: #fbfcf9;
+  padding: 3px 9px;
+  font-size: 9px;
+  min-height: 23px;
+}
+.note-editor .ne-toolbar-toggle:hover {
+  background: #eef4e9;
+  color: #3f6343;
 }
 .note-editor .ne-toolbar {
   display: flex;
@@ -437,6 +457,21 @@
   color: #637757;
   font-weight: 500;
   min-width: 14px;
+}
+.note-editor .ne-pencil-toggle {
+  min-height: 29px;
+  padding: 0 9px;
+  border: 1px solid #dbe4d6;
+  border-radius: 7px;
+  color: #71836a;
+  background: #f7f9f4;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.note-editor .ne-pencil-toggle.is-active {
+  color: #fff;
+  border-color: #54764f;
+  background: #54764f;
 }
 .note-editor .ne-memory-bar {
   display: flex;

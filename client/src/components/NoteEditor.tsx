@@ -28,7 +28,6 @@ import {
   MousePointer2,
   Pen,
   PenLine,
-  PenTool,
   Pencil,
   Plus,
   Redo2,
@@ -50,6 +49,9 @@ import {
   normalizedRect,
   PAGE_HEIGHT,
   PAGE_WIDTH,
+  PAGE_SIZES,
+  pageDimensions,
+  type PageSize,
   uid,
   type Note,
   type Page,
@@ -81,7 +83,7 @@ type Gesture = {
   erased: Set<string>;
 };
 type TextEntry = { point: Point; value: string; id?: string };
-type InteractionMode = "draw" | "hand" | "pencilOnly";
+type InteractionMode = "draw" | "hand";
 const COLORS = [
   "#263f33",
   "#325d99",
@@ -120,6 +122,8 @@ export default function NoteEditor({
   const [activeId, setActiveId] = useState(note.pages[0]?.id || "");
   const [tool, setTool] = useState<Tool>("pen");
   const [interactionMode, setInteractionMode] = useState<InteractionMode>("draw");
+  const [pencilOnly, setPencilOnly] = useState(false);
+  const [toolbarOpen, setToolbarOpen] = useState(true);
   const [color, setColor] = useState(COLORS[0]);
   const [width, setWidth] = useState(3);
   const [textSize, setTextSize] = useState(24);
@@ -151,6 +155,7 @@ export default function NoteEditor({
   const page = note.pages.find(item => item.id === activeId) || note.pages[0];
   const pageIndex = note.pages.findIndex(item => item.id === page?.id);
   const pageCount = note.pages.length;
+  const dimensions = page ? pageDimensions(page) : { width: PAGE_WIDTH, height: PAGE_HEIGHT };
 
   useEffect(() => {
     if (previousNoteId.current === note.id) return;
@@ -315,15 +320,15 @@ export default function NoteEditor({
       x: Math.max(
         0,
         Math.min(
-          PAGE_WIDTH,
-          ((event.clientX - rect.left) / rect.width) * PAGE_WIDTH
+          dimensions.width,
+          ((event.clientX - rect.left) / rect.width ) * dimensions.width
         )
       ),
       y: Math.max(
         0,
         Math.min(
-          PAGE_HEIGHT,
-          ((event.clientY - rect.top) / rect.height) * PAGE_HEIGHT
+          dimensions.height,
+          ((event.clientY - rect.top) / rect.height ) * dimensions.height
         )
       ),
       pressure:
@@ -369,7 +374,7 @@ export default function NoteEditor({
       }
       return;
     }
-    if (interactionMode === "pencilOnly" && event.pointerType !== "pen") return;
+    if (pencilOnly && event.pointerType !== "pen") return;
     const point = pointAt(event);
     setSelectedMask(null);
     if (tool === "text") {
@@ -455,14 +460,14 @@ export default function NoteEditor({
             0,
             Math.min(
               PAGE_WIDTH,
-              ((item.clientX - rect.left) / rect.width) * PAGE_WIDTH
+              ((item.clientX - rect.left) / rect.width ) * dimensions.width
             )
           ),
           y: Math.max(
             0,
             Math.min(
               PAGE_HEIGHT,
-              ((item.clientY - rect.top) / rect.height) * PAGE_HEIGHT
+              ((item.clientY - rect.top) / rect.height ) * dimensions.height
             )
           ),
           pressure:
@@ -655,14 +660,20 @@ export default function NoteEditor({
         downloadFile(blob, `${safeName}_${pageIndex + 1}.png`);
       } else {
         const { jsPDF } = await import("jspdf");
+        const firstDimensions = pageDimensions(snapshot.pages[0]);
         const pdf = new jsPDF({
           orientation: "portrait",
           unit: "pt",
-          format: [PAGE_WIDTH, PAGE_HEIGHT],
+          format: [firstDimensions.width, firstDimensions.height],
           compress: true,
         });
         for (let index = 0; index < snapshot.pages.length; index++) {
-          if (index) pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT], "portrait");
+          const pageDimensionsForExport = pageDimensions(snapshot.pages[index]);
+          if (index)
+            pdf.addPage(
+              [pageDimensionsForExport.width, pageDimensionsForExport.height],
+              "portrait"
+            );
           const canvas = await renderPageCanvas(
             snapshot.pages[index],
             revealed,
@@ -673,8 +684,8 @@ export default function NoteEditor({
             "PNG",
             0,
             0,
-            PAGE_WIDTH,
-            PAGE_HEIGHT,
+            pageDimensionsForExport.width,
+            pageDimensionsForExport.height,
             undefined,
             "FAST"
           );
@@ -725,8 +736,8 @@ export default function NoteEditor({
   const selectedExists = page?.masks.some(mask => mask.id === selectedMask);
   const hint = interactionMode === "hand"
     ? "손 도구 · 드래그해서 노트를 이동하고 휠 또는 트랙패드로 확대·축소하세요."
-    : interactionMode === "pencilOnly"
-      ? "펜슬 전용 · Apple Pencil 같은 펜으로만 필기할 수 있어요. 손가락은 입력되지 않아요."
+    : pencilOnly
+      ? "펜슬만 입력 · 설정을 끄면 손가락으로도 필기할 수 있어요."
       : memorizing
         ? "암기 모드 · 가리개를 누르면 답이 비쳐요. 다시 누르면 가려져요."
     : tool === "mask"
@@ -911,6 +922,19 @@ export default function NoteEditor({
                 </select>
                 <ChevronDown size={12} />
               </label>
+              <label className="ne-paper-select">
+                <span className="ne-sr-only">페이지 크기</span>
+                <select
+                  value={page.size || "a4"}
+                  onChange={event => updatePage(current => ({ ...current, size: event.target.value as PageSize }))}
+                  aria-label="페이지 크기"
+                >
+                  {Object.entries(PAGE_SIZES).map(([value, item]) => (
+                    <option key={value} value={value}>{item.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={12} />
+              </label>
             </div>
             <div className="ne-page-actions">
               <button
@@ -958,8 +982,17 @@ export default function NoteEditor({
               </button>
             </div>
           </div>
-          <div className="ne-toolbar-area">
-            <div className="ne-toolbar" role="toolbar" aria-label="필기 도구">
+          <div className={`ne-toolbar-area${toolbarOpen ? " is-open" : " is-closed"}`}>
+            <button
+              className="ne-toolbar-toggle"
+              aria-expanded={toolbarOpen}
+              aria-label={toolbarOpen ? "필기 도구 접기" : "필기 도구 펼치기"}
+              onClick={() => setToolbarOpen(value => !value)}
+            >
+              {toolbarOpen ? "도구 숨기기" : "필기 도구 열기"}
+              {toolbarOpen ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
+            </button>
+            {toolbarOpen && <div className="ne-toolbar" role="toolbar" aria-label="필기 도구">
               <div className="ne-tool-group">
                 <button
                   className="ne-tool"
@@ -989,15 +1022,6 @@ export default function NoteEditor({
                   onClick={() => setInteractionMode("hand")}
                 >
                   <Hand size={20} />
-                </button>
-                <button
-                  className={`ne-tool${interactionMode === "pencilOnly" ? " is-active" : ""}`}
-                  aria-label="펜슬 전용 입력"
-                  title="펜슬 전용 입력 · 펜으로만 필기"
-                  aria-pressed={interactionMode === "pencilOnly"}
-                  onClick={() => setInteractionMode("pencilOnly")}
-                >
-                  <PenTool size={20} />
                 </button>
                 {TOOLS.map(item => (
                   <button
@@ -1046,7 +1070,15 @@ export default function NoteEditor({
                 />
                 <b>{width}</b>
               </label>
-            </div>
+              <button
+                className={`ne-pencil-toggle${pencilOnly ? " is-active" : ""}`}
+                aria-pressed={pencilOnly}
+                onClick={() => setPencilOnly(value => !value)}
+                title="켜면 펜 입력만 허용"
+              >
+                펜슬만
+              </button>
+            </div>}
           </div>
           <div className="ne-memory-bar">
             <div className="ne-memory-tools">
@@ -1129,13 +1161,13 @@ export default function NoteEditor({
               className="ne-paper-wrap"
               style={{
                 width: fitWidth * zoom,
-                height: (fitWidth * zoom * PAGE_HEIGHT) / PAGE_WIDTH,
+                height: (fitWidth * zoom * dimensions.height) / dimensions.width,
               }}
             >
               <svg
                 ref={svgRef}
-                className={`ne-paper ne-cursor-${memorizing ? "memory" : interactionMode === "hand" ? "hand" : interactionMode === "pencilOnly" ? "pencilOnly" : tool}`}
-                viewBox={`0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}`}
+                className={`ne-paper ne-cursor-${memorizing ? "memory" : interactionMode === "hand" ? "hand" : tool}`}
+                viewBox={`0 0 ${dimensions.width} ${dimensions.height}`}
                 aria-label={`${pageIndex + 1}페이지 필기 영역. ${hint}`}
                 role="group"
                 onPointerDown={pointerDown}
@@ -1240,8 +1272,8 @@ export default function NoteEditor({
               <MousePointer2 size={13} />
               {interactionMode === "hand"
                 ? "손 도구 · 이동/확대"
-                : interactionMode === "pencilOnly"
-                  ? "펜슬 전용 입력"
+                : pencilOnly
+                  ? "펜슬만 입력"
                   : memorizing
                     ? "지금은 암기하는 시간"
                 : `${tool === "mask" ? "암기 가리개" : TOOLS.find(item => item.id === tool)?.label || "볼펜"} 선택됨`}

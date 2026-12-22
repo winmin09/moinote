@@ -1,6 +1,7 @@
 import {
   PAGE_HEIGHT,
   PAGE_WIDTH,
+  pageDimensions,
   type Page,
   type Point,
   type Stroke,
@@ -80,6 +81,7 @@ export function strokeSvg(stroke: Stroke): string {
 }
 
 export function pageArtworkSvg(page: Page, patternId = "paper"): string {
+  const { width, height } = pageDimensions(page);
   let pattern = "";
   if (page.paper === "lined")
     pattern = '<path d="M 0 31.5 H 32" stroke="#e2e8e2" stroke-width="1"/>';
@@ -89,7 +91,7 @@ export function pageArtworkSvg(page: Page, patternId = "paper"): string {
   if (page.paper === "dots")
     pattern = '<circle cx="12" cy="12" r="1" fill="#d2ddd4"/>';
   const spacing = page.paper === "lined" ? 32 : 24;
-  return `<rect width="800" height="1100" fill="white"/>${pattern ? `<defs><pattern id="${escapeSvg(patternId)}" width="${spacing}" height="${spacing}" patternUnits="userSpaceOnUse">${pattern}</pattern></defs><rect width="800" height="1100" fill="url(#${escapeSvg(patternId)})"/>` : ""}${page.background ? `<image href="${escapeSvg(page.background)}" width="800" height="1100" preserveAspectRatio="xMidYMid meet"/>` : ""}${page.strokes.map(strokeSvg).join("")}`;
+  return `<rect width="${width}" height="${height}" fill="white"/>${pattern ? `<defs><pattern id="${escapeSvg(patternId)}" width="${spacing}" height="${spacing}" patternUnits="userSpaceOnUse">${pattern}</pattern></defs><rect width="${width}" height="${height}" fill="url(#${escapeSvg(patternId)})"/>` : ""}${page.background ? `<image href="${escapeSvg(page.background)}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet"/>` : ""}${page.strokes.map(strokeSvg).join("")}`;
 }
 
 function maskArtworkSvg(page: Page, revealed: ReadonlySet<string>): string {
@@ -105,7 +107,8 @@ export function renderPageSvg(
   page: Page,
   revealed: ReadonlySet<string> = new Set()
 ): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${PAGE_WIDTH}" height="${PAGE_HEIGHT}" viewBox="0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}">${pageArtworkSvg(page)}${maskArtworkSvg(page, revealed)}</svg>`;
+  const { width, height } = pageDimensions(page);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${pageArtworkSvg(page)}${maskArtworkSvg(page, revealed)}</svg>`;
 }
 
 export async function renderPageCanvas(
@@ -113,19 +116,20 @@ export async function renderPageCanvas(
   revealed: ReadonlySet<string> = new Set(),
   scale = 2
 ): Promise<HTMLCanvasElement> {
+  const { width, height } = pageDimensions(page);
   if (document.fonts) {
     await document.fonts.load('24px "Noto Sans KR"', "한글");
     await document.fonts.ready;
   }
   const canvas = document.createElement("canvas");
-  canvas.width = PAGE_WIDTH * scale;
-  canvas.height = PAGE_HEIGHT * scale;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
   const context = canvas.getContext("2d");
   if (!context) throw new Error("이미지 렌더링을 시작하지 못했어요.");
   context.scale(scale, scale);
   async function drawSvg(content: string) {
     if (!content) return;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1100" viewBox="0 0 800 1100">${content}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${content}</svg>`;
     const url = URL.createObjectURL(
       new Blob([svg], { type: "image/svg+xml;charset=utf-8" })
     );
@@ -137,7 +141,7 @@ export async function renderPageCanvas(
           reject(new Error("페이지 이미지를 만들지 못했어요."));
         image.src = url;
       });
-      context!.drawImage(image, 0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+        context!.drawImage(image, 0, 0, width, height);
     } finally {
       URL.revokeObjectURL(url);
     }

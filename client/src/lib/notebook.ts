@@ -1,4 +1,5 @@
 export type Paper = "blank" | "lined" | "grid" | "dots";
+export type PageSize = "a4" | "a5" | "letter" | "square";
 export type Tool =
   | "pen"
   | "fountain"
@@ -30,6 +31,7 @@ export type Mask = {
 export type Page = {
   id: string;
   paper: Paper;
+  size?: PageSize;
   background?: string;
   strokes: Stroke[];
   masks: Mask[];
@@ -49,10 +51,20 @@ export type Note = {
 export type Folder = { id: string; name: string; color: string };
 export const PAGE_WIDTH = 800;
 export const PAGE_HEIGHT = 1100;
+export const PAGE_SIZES: Record<PageSize, { label: string; width: number; height: number }> = {
+  a4: { label: "A4", width: 800, height: 1100 },
+  a5: { label: "A5", width: 800, height: 1131 },
+  letter: { label: "레터", width: 800, height: 1035 },
+  square: { label: "정사각형", width: 800, height: 800 },
+};
+export function pageDimensions(page: Pick<Page, "size">) {
+  return PAGE_SIZES[page.size || "a4"];
+}
 export const uid = () => crypto.randomUUID();
 export const makePage = (paper: Paper = "lined"): Page => ({
   id: uid(),
   paper,
+  size: "a4",
   strokes: [],
   masks: [],
 });
