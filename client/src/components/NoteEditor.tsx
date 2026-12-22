@@ -143,6 +143,7 @@ export default function NoteEditor({
   const previousNoteId = useRef(note.id);
   const gestureRef = useRef<Gesture | null>(null);
   const draftFrameRef = useRef<number | null>(null);
+  const stylusPointersRef = useRef(new Set<number>());
   const panRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const handPointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ distance: number; centerX: number; centerY: number } | null>(null);
@@ -348,7 +349,16 @@ export default function NoteEditor({
     });
   }
   function pointerDown(event: ReactPointerEvent<SVGSVGElement>) {
-    const touchNavigation = pencilOnly && event.pointerType === "touch";
+    const stylusLike =
+      event.pointerType === "pen" ||
+      (event.pointerType === "touch" &&
+        event.width <= 12 &&
+        event.height <= 12 &&
+        event.pressure > 0.05);
+    if (stylusLike && event.pointerType === "touch")
+      stylusPointersRef.current.add(event.pointerId);
+    const touchNavigation =
+      pencilOnly && event.pointerType === "touch" && !stylusLike;
     const handMode = interactionMode === "hand" || touchNavigation;
     if (
       !page ||
@@ -377,7 +387,7 @@ export default function NoteEditor({
       }
       return;
     }
-    if (pencilOnly && event.pointerType !== "pen") return;
+    if (pencilOnly && !stylusLike) return;
     const point = pointAt(event);
     setSelectedMask(null);
     if (tool === "text") {
@@ -421,7 +431,11 @@ export default function NoteEditor({
     });
   }
   function pointerMove(event: ReactPointerEvent<SVGSVGElement>) {
-    const handMode = interactionMode === "hand" || pencilOnly;
+    const stylusLike =
+      event.pointerType === "pen" || stylusPointersRef.current.has(event.pointerId);
+    const handMode =
+      interactionMode === "hand" ||
+      (pencilOnly && event.pointerType === "touch" && !stylusLike);
     if (handMode && handPointersRef.current.has(event.pointerId)) {
       event.preventDefault();
       handPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -511,7 +525,12 @@ export default function NoteEditor({
     scheduleDraft(gesture);
   }
   function pointerEnd(event: ReactPointerEvent<SVGSVGElement>, cancel = false) {
-    const handMode = interactionMode === "hand" || pencilOnly;
+    const stylusLike =
+      event.pointerType === "pen" || stylusPointersRef.current.has(event.pointerId);
+    const handMode =
+      interactionMode === "hand" ||
+      (pencilOnly && event.pointerType === "touch" && !stylusLike);
+    stylusPointersRef.current.delete(event.pointerId);
     if (handMode && handPointersRef.current.has(event.pointerId)) {
       handPointersRef.current.delete(event.pointerId);
       const remaining = [...handPointersRef.current.entries()];
