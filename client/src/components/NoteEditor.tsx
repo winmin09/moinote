@@ -457,8 +457,7 @@ export default function NoteEditor({
     event.preventDefault();
     const events = event.nativeEvent.getCoalescedEvents?.() || [];
     const rect = event.currentTarget.getBoundingClientRect();
-    const points = events.length
-      ? events.map(item => ({
+    const points = [...events, event.nativeEvent].map(item => ({
           x: Math.max(
             0,
             Math.min(
@@ -477,8 +476,7 @@ export default function NoteEditor({
             item.pointerType === "pen" && item.pressure > 0
               ? item.pressure
               : 0.5,
-        }))
-      : [pointAt(event)];
+        }));
     for (const point of points) {
       if (gesture.tool === "eraser") {
         const previous =
