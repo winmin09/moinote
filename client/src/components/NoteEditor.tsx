@@ -142,6 +142,7 @@ export default function NoteEditor({
   const noteRef = useRef(note);
   const previousNoteId = useRef(note.id);
   const gestureRef = useRef<Gesture | null>(null);
+  const draftFrameRef = useRef<number | null>(null);
   const panRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const handPointersRef = useRef(new Map<number, { x: number; y: number }>());
   const pinchRef = useRef<{ distance: number; centerX: number; centerY: number } | null>(null);
@@ -407,6 +408,18 @@ export default function NoteEditor({
     gestureRef.current = gesture;
     setDraft({ ...gesture });
   }
+  function scheduleDraft(gesture: Gesture) {
+    if (draftFrameRef.current !== null) return;
+    draftFrameRef.current = requestAnimationFrame(() => {
+      draftFrameRef.current = null;
+      if (gestureRef.current !== gesture) return;
+      setDraft({
+        ...gesture,
+        stroke: { ...gesture.stroke, points: [...gesture.stroke.points] },
+        erased: new Set(gesture.erased),
+      });
+    });
+  }
   function pointerMove(event: ReactPointerEvent<SVGSVGElement>) {
     const handMode = interactionMode === "hand" || pencilOnly;
     if (handMode && handPointersRef.current.has(event.pointerId)) {
@@ -495,11 +508,7 @@ export default function NoteEditor({
         gesture.stroke.points = [gesture.stroke.points[0], point];
       else gesture.stroke.points.push(point);
     }
-    setDraft({
-      ...gesture,
-      stroke: { ...gesture.stroke, points: [...gesture.stroke.points] },
-      erased: new Set(gesture.erased),
-    });
+    scheduleDraft(gesture);
   }
   function pointerEnd(event: ReactPointerEvent<SVGSVGElement>, cancel = false) {
     const handMode = interactionMode === "hand" || pencilOnly;
@@ -523,6 +532,10 @@ export default function NoteEditor({
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     gestureRef.current = null;
+    if (draftFrameRef.current !== null) {
+      cancelAnimationFrame(draftFrameRef.current);
+      draftFrameRef.current = null;
+    }
     setDraft(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
