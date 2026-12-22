@@ -139,6 +139,8 @@ export default function NoteEditor({
   const previousNoteId = useRef(note.id);
   const gestureRef = useRef<Gesture | null>(null);
   const panRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const handPointersRef = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ distance: number; centerX: number; centerY: number } | null>(null);
   const undoRef = useRef<Page[][]>([]);
   const redoRef = useRef<Page[][]>([]);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -352,7 +354,19 @@ export default function NoteEditor({
     if (interactionMode === "hand") {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
-      panRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      handPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const pointers = [...handPointersRef.current.values()];
+      if (pointers.length >= 2) {
+        const [first, second] = pointers;
+        pinchRef.current = {
+          distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)),
+          centerX: (first.x + second.x) / 2,
+          centerY: (first.y + second.y) / 2,
+        };
+        panRef.current = null;
+      } else {
+        panRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      }
       return;
     }
     if (interactionMode === "pencilOnly" && event.pointerType !== "pen") return;
@@ -387,6 +401,37 @@ export default function NoteEditor({
     setDraft({ ...gesture });
   }
   function pointerMove(event: ReactPointerEvent<SVGSVGElement>) {
+    if (interactionMode === "hand" && handPointersRef.current.has(event.pointerId)) {
+      event.preventDefault();
+      handPointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const pointers = [...handPointersRef.current.values()];
+      const stage = stageRef.current;
+      if (pointers.length >= 2 && stage) {
+        const [first, second] = pointers;
+        const centerX = (first.x + second.x) / 2;
+        const centerY = (first.y + second.y) / 2;
+        const distance = Math.max(1, Math.hypot(second.x - first.x, second.y - first.y));
+        const pinch = pinchRef.current;
+        if (pinch) {
+          const scale = distance / pinch.distance;
+          if (Math.abs(scale - 1) > 0.003) {
+            setZoom(value => Math.max(0.5, Math.min(2.5, Math.round(value * scale * 10) / 10)));
+          }
+          stage.scrollLeft -= centerX - pinch.centerX;
+          stage.scrollTop -= centerY - pinch.centerY;
+        }
+        pinchRef.current = { distance, centerX, centerY };
+        return;
+      }
+      const pan = panRef.current;
+      if (pan?.pointerId === event.pointerId && stage) {
+        stage.scrollLeft -= event.clientX - pan.x;
+        stage.scrollTop -= event.clientY - pan.y;
+        pan.x = event.clientX;
+        pan.y = event.clientY;
+      }
+      return;
+    }
     const pan = panRef.current;
     if (pan?.pointerId === event.pointerId) {
       event.preventDefault();
@@ -451,6 +496,17 @@ export default function NoteEditor({
     });
   }
   function pointerEnd(event: ReactPointerEvent<SVGSVGElement>, cancel = false) {
+    if (interactionMode === "hand" && handPointersRef.current.has(event.pointerId)) {
+      handPointersRef.current.delete(event.pointerId);
+      const remaining = [...handPointersRef.current.entries()];
+      pinchRef.current = null;
+      panRef.current = remaining.length
+        ? { pointerId: remaining[0][0], x: remaining[0][1].x, y: remaining[0][1].y }
+        : null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId))
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
     if (panRef.current?.pointerId === event.pointerId) {
       panRef.current = null;
       if (event.currentTarget.hasPointerCapture(event.pointerId))
@@ -1087,8 +1143,10 @@ export default function NoteEditor({
                 onPointerUp={event => pointerEnd(event)}
                 onPointerCancel={event => pointerEnd(event, true)}
                 onLostPointerCapture={event => {
+                  handPointersRef.current.delete(event.pointerId);
                   if (panRef.current?.pointerId === event.pointerId) {
                     panRef.current = null;
+                    pinchRef.current = null;
                     return;
                   }
                   if (gestureRef.current?.pointerId === event.pointerId) {
