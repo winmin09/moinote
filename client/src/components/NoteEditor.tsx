@@ -1176,18 +1176,7 @@ export default function NoteEditor({
                 onPointerMove={pointerMove}
                 onPointerUp={event => pointerEnd(event)}
                 onPointerCancel={event => pointerEnd(event, true)}
-                onLostPointerCapture={event => {
-                  handPointersRef.current.delete(event.pointerId);
-                  if (panRef.current?.pointerId === event.pointerId) {
-                    panRef.current = null;
-                    pinchRef.current = null;
-                    return;
-                  }
-                  if (gestureRef.current?.pointerId === event.pointerId) {
-                    gestureRef.current = null;
-                    setDraft(null);
-                  }
-                }}
+                onLostPointerCapture={event => pointerEnd(event)}
               >
                 <g
                   pointerEvents="none"
